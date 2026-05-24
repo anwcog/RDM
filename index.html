@@ -1,0 +1,565 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Recyclable Detector Machine</title><style>:root{--bg:#f6fbff;--text:#062033;--muted:#3a5a74;--card:#fff;--accent:#0b5fff;--good:#13b86b;--bad:#e53935}*{box-sizing:border-box}body{
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+    header {
+      background: #333;
+      color: #fff;
+      width: 100%;
+      text-align: center;
+      padding: 10px 14px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    header h1 { margin: 0; font-size: 16px; font-weight: 700; }
+
+    main {
+      width: 100%;
+      max-width: 980px;
+      padding: 10px 12px;
+    }
+
+    .stage {
+      background: rgba(255,255,255,0.9);
+      border-radius: 14px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.08);
+      overflow: hidden;
+    }
+
+    /* Big center 3D model area */
+    #sceneWrap {
+      height: min(62vh, 620px);
+      display: grid;
+      grid-template-rows: 1fr;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: pan-y; /* keep scrolling workable */
+    }
+
+    /* Controls */
+    #controls {
+      margin-top: 10px;
+      background: var(--card);
+      border-radius: 14px;
+      padding: 14px;
+      display: grid;
+      gap: 10px;
+    }
+    label { font-weight: 700; }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    select, button {
+      font-size: 16px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(0,0,0,0.15);
+      background: #fff;
+      outline: none;
+    }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      cursor: pointer;
+      font-weight: 800;
+    }
+    button:active { transform: scale(0.99); }
+
+    #result {
+      font-size: 18px;
+      font-weight: 900;
+      min-height: 26px;
+    }
+    #result small {
+      display: block;
+      font-weight: 600;
+      color: var(--muted);
+      margin-top: 3px;
+      font-size: 13px;
+    }
+
+    /* Mobile helper */
+    .hint {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.3;
+    }
+
+    @media (max-width: 480px) {
+      #sceneWrap { height: 52vh; }
+      header h1 { font-size: 15px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Recyclable Detector Machine</h1>
+  </header>
+
+  <main>
+    <div class="stage">
+      <div id="sceneWrap"><canvas id="scene"></canvas></div>
+    </div>
+
+    <section id="controls">
+      <div>
+        <label for="itemSelect">Choose an item</label>
+      </div>
+
+      <div class="row">
+        <select id="itemSelect" aria-label="Choose an item">
+          <option value="phone">Smartphone</option>
+          <option value="laptop">Laptop</option>
+          <option value="battery">Battery</option>
+          <option value="tv">Television</option>
+        </select>
+        <button id="checkBtn" type="button">Check Recyclability</button>
+      </div>
+
+      <div id="result" aria-live="polite"></div>
+      <div class="hint">Select an item and press “Check Recyclability”. The machine will animate recyclable vs non-recyclable.</div>
+    </section>
+  </main>
+
+  <!-- Three.js -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+
+  <script>
+    const canvas = document.getElementById('scene');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xf6f7fb);
+
+    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+
+    // Lights
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.1));
+    const dir = new THREE.DirectionalLight(0xffffff, 0.9);
+    dir.position.set(3, 5, 2);
+    scene.add(dir);
+
+    // ---- Machine (placeholder “3D model”) ----
+    const machine = new THREE.Group();
+    scene.add(machine);
+
+    // base
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.2, 2.2, 0.35, 48),
+      new THREE.MeshStandardMaterial({ color: 0x20232a, metalness: 0.2, roughness: 0.65 })
+    );
+    base.position.y = -0.95;
+    machine.add(base);
+
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(4.2, 2.2, 2.8),
+      new THREE.MeshStandardMaterial({ color: 0x2a2f3a, metalness: 0.25, roughness: 0.6 })
+    );
+    body.position.set(0, 0.2, 0);
+    machine.add(body);
+
+    // Slot / detector opening
+    const slot = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 0.25, 0.9),
+      new THREE.MeshStandardMaterial({ color: 0x0f1116, emissive: 0x000000, roughness: 0.4, metalness: 0.1 })
+    );
+    slot.position.set(0, -0.1, 0.92);
+    machine.add(slot);
+
+    // Glass cover above slot
+    const glass = new THREE.Mesh(
+      new THREE.BoxGeometry(1.45, 0.18, 1.0),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x66aaff,
+        metalness: 0,
+        roughness: 0.05,
+        transmission: 0.7,
+        thickness: 0.6,
+        transparent: true,
+        opacity: 0.35,
+        emissive: 0x000000
+      })
+    );
+    glass.position.set(0, -0.05, 0.90);
+    machine.add(glass);
+
+    // Indicator lights
+    const indicatorGroup = new THREE.Group();
+    machine.add(indicatorGroup);
+
+    const goodLight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 24, 24),
+      new THREE.MeshStandardMaterial({ color: 0x00c853, emissive: 0x00c853, emissiveIntensity: 0 })
+    );
+    goodLight.position.set(-0.9, 0.62, 1.4);
+    indicatorGroup.add(goodLight);
+
+    const badLight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 24, 24),
+      new THREE.MeshStandardMaterial({ color: 0xff1744, emissive: 0xff1744, emissiveIntensity: 0 })
+    );
+    badLight.position.set(0.9, 0.62, 1.4);
+    indicatorGroup.add(badLight);
+
+    // Conveyor / hatch to show item dropping
+    const hatch = new THREE.Mesh(
+      new THREE.BoxGeometry(1.35, 0.08, 0.7),
+      new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.6, metalness: 0.1 })
+    );
+    hatch.position.set(0, -0.43, 0.65);
+    machine.add(hatch);
+
+    // Stand
+    const stand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 1.1, 0.45, 32),
+      new THREE.MeshStandardMaterial({ color: 0x1b1f27, metalness: 0.25, roughness: 0.6 })
+    );
+    stand.position.set(0, -1.35, 0.2);
+    machine.add(stand);
+
+    // ---- Item placeholders (3D “equipment”) ----
+    const items = new THREE.Group();
+    scene.add(items);
+
+    const itemMeshes = {
+      phone: new THREE.Group(),
+      laptop: new THREE.Group(),
+      battery: new THREE.Group(),
+      tv: new THREE.Group(),
+    };
+
+    function addPhone(group){
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.55, 0.02),
+        new THREE.MeshStandardMaterial({ color: 0x1f2430, metalness: 0.2, roughness: 0.45 })
+      );
+      frame.position.z = 0;
+      const screen = new THREE.Mesh(
+        new THREE.BoxGeometry(0.26, 0.53, 0.01),
+        new THREE.MeshStandardMaterial({ color: 0x0a1020, emissive: 0x061030, emissiveIntensity: 0.25, roughness: 0.35, metalness: 0.05 })
+      );
+      screen.position.z = 0.01;
+      const cam = new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.01,18), new THREE.MeshStandardMaterial({color:0x222a3a}));
+      cam.position.set(0.09, 0.25, 0.03);
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.012,0.012,0.02,18), new THREE.MeshStandardMaterial({color:0x333a4b}));
+      btn.position.set(-0.06, 0.06, 0.03);
+      group.add(frame, screen, cam, btn);
+    }
+
+    function addLaptop(group){
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(0.7, 0.06, 0.45),
+        new THREE.MeshStandardMaterial({ color: 0x1c2230, metalness: 0.2, roughness: 0.6 })
+      );
+      const lid = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, 0.45, 0.03),
+        new THREE.MeshStandardMaterial({ color: 0x232b3a, metalness: 0.25, roughness: 0.55 })
+      );
+      const screen = new THREE.Mesh(
+        new THREE.BoxGeometry(0.64, 0.42, 0.01),
+        new THREE.MeshStandardMaterial({ color: 0x070a12, emissive: 0x101a44, emissiveIntensity: 0.35, roughness: 0.35 })
+      );
+      base.position.y = -0.12;
+      lid.position.y = 0.17;
+      lid.position.z = -0.12;
+      lid.rotation.x = -0.65;
+      screen.position.y = 0.17;
+      screen.position.z = -0.105;
+      screen.rotation.x = -0.65;
+      screen.position.x = 0.02;
+      const logo = new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.01,18), new THREE.MeshStandardMaterial({color:0x2f7dff, emissive:0x2f7dff, emissiveIntensity:0.3}));
+      logo.position.set(-0.2, -0.12, 0.18);
+      group.add(base, lid, screen, logo);
+    }
+
+    function addBattery(group){
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.42, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x3a3f4a, metalness: 0.25, roughness: 0.5 })
+      );
+      const cap1 = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.06, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.6 })
+      );
+      const cap2 = cap1.clone();
+      cap1.position.y = 0.23;
+      cap2.position.y = -0.23;
+      const label = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.22, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0x0f2a52, emissive: 0x0a4bff, emissiveIntensity:0.25, roughness:0.3 })
+      );
+      label.position.set(0, 0.02, 0.02);
+      group.add(body, cap1, cap2, label);
+    }
+
+    function addTV(group){
+      const stand = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 0.06, 0.35),
+        new THREE.MeshStandardMaterial({ color: 0x1c2230, roughness:0.6, metalness:0.2 })
+      );
+      stand.position.y = -0.1;
+      const screenBezel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.6, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0x232b3a, roughness:0.55, metalness:0.25 })
+      );
+      screenBezel.position.y = 0.3;
+      const screen = new THREE.Mesh(
+        new THREE.BoxGeometry(0.87, 0.52, 0.02),
+        new THREE.MeshStandardMaterial({ color: 0x02050d, emissive: 0x1a3bff, emissiveIntensity:0.4, roughness:0.35 })
+      );
+      screen.position.y = 0.31;
+      screen.position.z = 0.01;
+      const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.01,0.01,0.35,14), new THREE.MeshStandardMaterial({color:0x2c333f}));
+      antenna.position.set(-0.35, 0.48, 0.06);
+      const antenna2 = antenna.clone();
+      antenna2.rotation.z = 0.25;
+      antenna2.position.x = 0.35;
+      antenna2.position.z = 0.06;
+      group.add(stand, screenBezel, screen, antenna, antenna2);
+    }
+
+    addPhone(itemMeshes.phone);
+    addLaptop(itemMeshes.laptop);
+    addBattery(itemMeshes.battery);
+    addTV(itemMeshes.tv);
+
+    // Uniform scale/placement for each item group
+    for (const key of Object.keys(itemMeshes)) {
+      const g = itemMeshes[key];
+      g.scale.set(1,1,1);
+      g.visible = false;
+      items.add(g);
+    }
+
+    // ---- Animation state ----
+    const state = {
+      currentItem: 'phone',
+      animating: false,
+      t0: 0,
+      duration: 2300,
+      lastDecision: null
+    };
+
+    // Positions: start above hatch, then drop into slot
+    const startPos = new THREE.Vector3(0, 0.35, 0.35);
+    const midPos   = new THREE.Vector3(0, -0.05, 0.65);
+    const slotPos  = new THREE.Vector3(0, -0.11, 0.93);
+
+    const tmpV = new THREE.Vector3();
+
+    function setVisibleItem(itemKey){
+      for (const k of Object.keys(itemMeshes)) itemMeshes[k].visible = (k === itemKey);
+      state.currentItem = itemKey;
+    }
+
+    // Move the active item
+    function setItemTransform(itemKey, y, x, z, rotY){
+      const g = itemMeshes[itemKey];
+      g.position.set(x, y, z);
+      g.rotation.y = rotY || 0;
+    }
+
+    // Machine indication
+    function setIndicator(mode){
+      // mode: 'recyclable' | 'non'
+      const goodMat = goodLight.material;
+      const badMat = badLight.material;
+
+      if (mode === 'recyclable') {
+        goodMat.emissiveIntensity = 2.2;
+        badMat.emissiveIntensity = 0.15;
+      } else if (mode === 'non') {
+        goodMat.emissiveIntensity = 0.15;
+        badMat.emissiveIntensity = 2.2;
+      } else {
+        goodMat.emissiveIntensity = 0.15;
+        badMat.emissiveIntensity = 0.15;
+      }
+    }
+
+    // Small machine pulse
+    function pulseMachine(amount){
+      machine.rotation.y = amount;
+    }
+
+    function playDecisionAnimation(itemKey, recyclability){
+      if (state.animating) return;
+      state.animating = true;
+      state.lastDecision = recyclability ? 'recyclable' : 'non';
+
+      document.getElementById('result').innerHTML = '';
+
+      setIndicator('idle');
+      const activeGroup = itemMeshes[itemKey];
+      activeGroup.visible = true;
+      activeGroup.position.copy(startPos);
+      activeGroup.rotation.set(0, 0, 0);
+
+      hatch.position.y = -0.43;
+
+      state.t0 = performance.now();
+
+      const tick = (now) => {
+        const dt = now - state.t0;
+        const p = Math.min(1, dt / state.duration);
+
+        // Easing
+        const easeInOut = (t) => t<0.5 ? 2*t*t : 1 - Math.pow(-2*t+2,2)/2;
+        const easeOut = (t) => 1 - Math.pow(1-t,3);
+
+        // Hatch motion (open/close)
+        const hatchOpen = Math.min(1, p / 0.35);
+        hatch.position.y = -0.43 - easeOut(hatchOpen) * 0.12;
+
+        // Item motion
+        // Segment 1: start -> mid (0..0.55)
+        // Segment 2: mid -> slot (0.55..0.95)
+        const seg1 = Math.min(1, Math.max(0, p / 0.55));
+        const seg2 = Math.min(1, Math.max(0, (p - 0.55) / 0.4));
+
+        const s1 = easeInOut(seg1);
+        const s2 = easeInOut(seg2);
+
+        tmpV.copy(startPos).lerp(midPos, s1);
+        activeGroup.position.set(tmpV.x, tmpV.y, tmpV.z);
+
+        if (seg2 > 0) {
+          tmpV.copy(midPos).lerp(slotPos, s2);
+          activeGroup.position.set(tmpV.x, tmpV.y, tmpV.z);
+        }
+
+        // Spin slightly while dropping
+        const rot = (recyclability ? 1 : -1) * easeOut(Math.min(1, (p/0.75))) * 1.2;
+        activeGroup.rotation.y = rot;
+
+        // Indication turns on around 0.65
+        if (p > 0.65) {
+          setIndicator(recyclability ? 'recyclable' : 'non');
+        }
+
+        // Machine shake / bounce on non-recyclable
+        if (p > 0.72) {
+          const shake = (recyclability ? 0.06 : 0.14);
+          machine.rotation.y = Math.sin(p * Math.PI * 10) * shake;
+        } else {
+          machine.rotation.y = 0;
+        }
+
+        // Recyclable: lid/indicator smooth close and item settles
+        if (p > 0.92) {
+          activeGroup.position.y = slotPos.y + (recyclability ? -0.01 : 0.015) * (1 - (p-0.92)/0.08);
+          hatch.position.y = -0.43 - 0.12 * (1 - Math.min(1,(p-0.9)/0.1));
+        }
+
+        // Finish
+        if (p >= 1) {
+          state.animating = false;
+          setIndicator(recyclability ? 'recyclable' : 'non');
+          hatch.position.y = -0.43;
+
+          const resultDiv = document.getElementById('result');
+          const title = recyclability ? '♻️ Recyclable' : '❌ Non-Recyclable';
+          const sub = recyclability
+            ? 'Will be sorted to the recycling stream.'
+            : 'Will be diverted to the non-recycling stream.';
+          resultDiv.innerHTML = `${itemKey.toUpperCase()} → ${title}<small>${sub}</small>`;
+          resultDiv.style.color = recyclability ? 'var(--good)' : 'var(--bad)';
+          return;
+        }
+
+        requestAnimationFrame(tick);
+      };
+
+      requestAnimationFrame(tick);
+    }
+
+    const recyclables = {
+      // recyclable (true)
+      phone: true,
+      laptop: true,
+      tv: true,
+      // non-recyclable (false)
+      battery: false,
+      printer: false,
+      router: true,
+      charger: true,
+    };
+
+    // Fixed camera (no manual rotation) for a cleaner smartphone experience
+
+    // Initial camera positioning
+    camera.position.set(0, 0.9, 6.2);
+
+
+    function resize(){
+      const wrap = document.getElementById('sceneWrap');
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    }
+    window.addEventListener('resize', resize);
+
+    // ---- Render loop + subtle animation ----
+    function animate(){
+
+      requestAnimationFrame(animate);
+
+      camera.lookAt(0, 0.25, 0);
+
+
+      // Idle motion: make machine breathe and items float slightly
+      const t = performance.now() * 0.001;
+      machine.position.y = 0;
+      body.rotation.y = Math.sin(t) * 0.02;
+      hatch.rotation.x = Math.sin(t*1.2) * 0.02;
+
+      for (const k of Object.keys(itemMeshes)) {
+        const g = itemMeshes[k];
+        if (!g.visible) continue;
+        g.position.y += Math.sin(t*2.1) * 0.0015;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // UI
+    setVisibleItem('phone');
+    itemMeshes.phone.visible = true;
+
+    // Prevent accidental rotation logic by keeping canvas non-interactive for drag
+
+
+    document.getElementById('checkBtn').addEventListener('click', () => {
+      const item = document.getElementById('itemSelect').value;
+      const isRec = !!recyclables[item];
+      setVisibleItem(item);
+      playDecisionAnimation(item, isRec);
+    });
+
+    // Initial sizing + start
+    resize();
+    animate();
+  </script>
+</body>
+</html>
+
